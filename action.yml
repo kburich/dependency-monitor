@@ -212,7 +212,30 @@ runs:
       shell: bash
       env:
         RL_TOKEN: ${{ inputs.rl-token }}
-      run: rl-protect server connect --rl-token="$RL_TOKEN"
+      run: |
+        # `required: true` is not enforced for a composite action's inputs,
+        # and a reusable workflow's required secret is satisfied by a secret
+        # that exists but is empty. rl-protect's own complaint about an empty
+        # value is an argument-parsing error that names neither.
+        if [[ -z "$RL_TOKEN" ]]; then
+          echo "::error::rl-token is empty. Store your Spectra Assure token as a repository secret (RL_TOKEN) and pass it as the rl-token secret of the reusable workflow, or the rl-token input of the direct action."
+          exit 1
+        fi
+        # rl-protect reports an expired, revoked or mistyped token as a bare
+        # "Not authorized". On a scheduled monitor nobody is reading the log
+        # when that starts, so say what it means and what to do. Other
+        # connect failures (network, proxy) already describe themselves.
+        set +e
+        OUTPUT="$(rl-protect server connect --rl-token="$RL_TOKEN" 2>&1)"
+        STATUS=$?
+        set -e
+        printf '%s\n' "$OUTPUT"
+        if (( STATUS != 0 )); then
+          if grep -q 'Not authorized' <<< "$OUTPUT"; then
+            echo "::error::Spectra Assure rejected the token. It has expired or been revoked, or the RL_TOKEN secret holds an old value. Generate a new token in your Spectra Assure Community account (https://secure.software/) and update the secret. Until then every scheduled run fails here, before scanning, so nothing is being monitored."
+          fi
+          exit "$STATUS"
+        fi
 
     - name: Resolve manifest path
       id: manifest
