@@ -8,6 +8,17 @@ Consumers pin the floating major tag (`@v4`), which always points at the
 newest release in the `4.x` line. Pin an exact tag (`@v4.0.0`) if you need
 behaviour to stay frozen.
 
+## [Unreleased]
+
+### Changed
+
+- An expired, revoked or mistyped Spectra Assure token no longer fails the
+  "Connect to Spectra Assure" step with only rl-protect's bare
+  `Not authorized`. The step now adds an error annotation naming the cause
+  and the fix: generate a new token and update the `RL_TOKEN` secret.
+- An empty `rl-token` is reported as a missing secret or input, instead of
+  rl-protect's argument-parsing error.
+
 ## [4.0.1] - 2026-09-21
 
 Documentation and naming only; the action behaves exactly as in 4.0.0. This

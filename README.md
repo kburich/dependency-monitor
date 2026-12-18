@@ -134,6 +134,11 @@ starts — download the `delta-artifact` instead.
   monitor that failure mode is silent — set `heartbeat-url` to a
   [healthchecks.io](https://healthchecks.io)-style check so you're alerted
   when the monitor *stops running*.
+- **Token expiry**: an expired or revoked Spectra Assure token fails the
+  run before scanning, with an error that says so and what to do (generate a
+  new token, update the `RL_TOKEN` secret). Scheduled runs keep failing until
+  you do, so GitHub's failed-workflow email, or a `heartbeat-url` check going
+  quiet, is what tells you.
 - **Quota**: Community accounts are metered in monthly entitlement units.
   The action checks `rl-protect server list` after each scan and warns in
   the job summary at ≥85% usage. A daily or twice-daily cadence is plenty.
