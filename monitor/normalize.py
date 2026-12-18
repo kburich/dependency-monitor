@@ -38,6 +38,20 @@ CATEGORIES = (
 #: Categories whose findings warrant the loud notification path.
 CRITICAL_CATEGORIES = frozenset({"malware", "tampering"})
 
+#: Display order of categories in alert tables, most urgent first. An opinion
+#: about what a reader should look at first, not the vendor's: the report
+#: lists categories in schema order. Nothing in identity, diffing or the
+#: baseline reads it. Malware and tampering never share a table with the
+#: rest, because they alert through their own issue.
+CATEGORY_URGENCY = {
+    "malware": 0,
+    "tampering": 1,
+    "secrets": 2,
+    "vulnerabilities": 3,
+    "licenses": 4,
+    "hardening": 5,
+}
+
 #: Ordering used to decide whether a status change is an escalation.
 STATUS_RANK = {"warn": 1, "fail": 2}
 

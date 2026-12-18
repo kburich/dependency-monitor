@@ -3,7 +3,8 @@
 Real reports are large and highly repetitive: a single Go-based npm package
 ships ~20 per-platform variants that each carry the same stdlib CVEs, so 58
 distinct CVEs can expand to 1200+ findings. Rows are therefore grouped by
-finding (not by package), tables are capped, and comments are clipped to
+finding (not by package), sorted most urgent first so the rows the cap hides
+are the least urgent ones, tables are capped, and comments are clipped to
 GitHub's hard body limit so the `gh issue create` call can never 422.
 """
 
@@ -12,7 +13,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple
 
 from .diff import Change, Delta
-from .normalize import Finding
+from .normalize import CATEGORY_URGENCY, STATUS_RANK, Finding
 
 _STATUS_EMOJI = {"warn": "⚠️", "fail": "❌"}
 
@@ -75,6 +76,32 @@ def _packages_cell(purls: List[str]) -> str:
     return "<br>".join(shown)
 
 
+def _urgency_key(f: Finding, purls: List[str], with_status: bool = True,
+                 count: Optional[int] = None) -> Tuple:
+    """Order a table row for a human reader: most urgent first.
+
+    This orders rows for display only. It is not identity (Finding.key) and
+    not the dedup ranking in diff._rank, and it is not "severity", which
+    names the critical/standard bucket and is constant within one table.
+
+    Status leads. rl-protect sets it once per package and category, from
+    exploitation data as well as CVSS, so a fail can mean an actively
+    exploited CVE that a higher base score elsewhere would not. Then the
+    category, then the CVSS score with unscored rows last (only
+    vulnerabilities carry one, and status has already placed the row), then
+    the count, then how many packages the row covers. The finding id is a
+    readable tiebreak; ties beyond it keep diff order, which is sorted.
+    """
+    status = STATUS_RANK.get(f.status, 0) if with_status else 0
+    score = f.score if f.score is not None else -1.0
+    return (-status,
+            CATEGORY_URGENCY.get(f.category, len(CATEGORY_URGENCY)),
+            -score,
+            -(f.count if count is None else count),
+            -len(purls),
+            f.finding_id)
+
+
 def _group_findings(findings: List[Finding],
                     with_status: bool = True) -> List[Tuple[Finding, List[str]]]:
     """Collapse findings that are the same issue seen on several packages.
@@ -82,7 +109,8 @@ def _group_findings(findings: List[Finding],
     Grouped on everything a row displays except the package, so a row never
     merges rows that would have read differently — and never splits rows
     that read the same, which is why the status leaves the key when the
-    column is not rendered.
+    column is not rendered. Groups come back most urgent first; without a
+    status column, status leaves the ordering too.
     """
     groups: Dict[Tuple, Tuple[Finding, List[str]]] = {}
     for f in findings:
@@ -92,10 +120,17 @@ def _group_findings(findings: List[Finding],
             groups[key][1].append(f.purl)
         else:
             groups[key] = (f, [f.purl])
-    return [(f, sorted(purls)) for f, purls in groups.values()]
+    rows = [(f, sorted(purls)) for f, purls in groups.values()]
+    return sorted(rows, key=lambda r: _urgency_key(r[0], r[1], with_status))
 
 
 def _group_changes(changes: List[Change]) -> List[Tuple[Change, List[str]]]:
+    """Group like _group_findings, then order most urgent first.
+
+    A warn-to-fail escalation outranks any count increase; after that the
+    rows order like new findings, by the state they worsened to, with the
+    size of the count increase standing in for the count.
+    """
     groups: Dict[Tuple, Tuple[Change, List[str]]] = {}
     for c in changes:
         key = (c.after.category, c.after.finding_id, c.before.status,
@@ -104,7 +139,11 @@ def _group_changes(changes: List[Change]) -> List[Tuple[Change, List[str]]]:
             groups[key][1].append(c.after.purl)
         else:
             groups[key] = (c, [c.after.purl])
-    return [(c, sorted(purls)) for c, purls in groups.values()]
+    rows = [(c, sorted(purls)) for c, purls in groups.values()]
+    return sorted(rows, key=lambda r: (
+        not r[0].escalated,
+        *_urgency_key(r[0].after, r[1],
+                      count=r[0].after.count - r[0].before.count)))
 
 
 def _table(header: str, rows: List[str], total_groups: int, max_rows: int,

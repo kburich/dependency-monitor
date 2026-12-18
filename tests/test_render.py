@@ -268,5 +268,112 @@ class TestFormatting:
         assert "status escalated (version changed)" in summary
 
 
+def count_only(purl, category, status="fail", count=1):
+    """A category rl-protect reports as a count, not per issue."""
+    return Finding(purl=purl, category=category, finding_id=category,
+                   status=status, count=count, title=f"{category} issues")
+
+
+def order(md, labels):
+    """Row positions of each label, in the order the labels are given."""
+    table = rows(md)
+    return [next(i for i, r in enumerate(table) if label in r)
+            for label in labels]
+
+
+def assert_order(md, labels):
+    positions = order(md, labels)
+    assert positions == sorted(positions), list(zip(labels, positions))
+
+
+class TestUrgencyOrder:
+    """Rows run most urgent first, so the rows the cap hides are the least
+    urgent ones rather than whatever sorts last by package name."""
+
+    def test_fail_outranks_a_higher_scored_warning(self):
+        """Status is set per package from exploitation data as well as
+        CVSS, so it leads and the score only orders within it."""
+        delta = Delta(new=[cve("pkg:npm/a@1", "CVE-WARN", "warn", 9.8),
+                           cve("pkg:npm/z@1", "CVE-FAIL", "fail", 5.3)])
+        assert_order(render_summary(delta, "m"), ["CVE-FAIL", "CVE-WARN"])
+
+    def test_categories_follow_the_urgency_order_within_a_status(self):
+        delta = Delta(new=[count_only("pkg:npm/a@1", "hardening"),
+                           count_only("pkg:npm/b@1", "licenses"),
+                           cve("pkg:npm/c@1", "CVE-1", score=9.8),
+                           count_only("pkg:npm/d@1", "secrets")])
+        assert_order(render_summary(delta, "m"),
+                     ["secrets", "CVE-1", "licenses", "hardening"])
+
+    def test_malware_outranks_tampering(self):
+        delta = Delta(new=[count_only("pkg:npm/a@1", "tampering"),
+                           count_only("pkg:npm/b@1", "malware")])
+        md = render_issue_comment(delta, critical=True)
+        assert_order(md, ["| malware |", "| tampering |"])
+
+    def test_higher_scores_first_and_unscored_last(self):
+        delta = Delta(new=[cve("pkg:npm/a@1", "CVE-NONE", score=None),
+                           cve("pkg:npm/b@1", "CVE-ZERO", score=0.0),
+                           cve("pkg:npm/c@1", "CVE-LOW", score=4.0),
+                           cve("pkg:npm/d@1", "CVE-HIGH", score=9.1)])
+        assert_order(render_summary(delta, "m"),
+                     ["CVE-HIGH", "CVE-LOW", "CVE-ZERO", "CVE-NONE"])
+
+    def test_larger_counts_first(self):
+        delta = Delta(new=[count_only("pkg:npm/a@1", "hardening", count=2),
+                           count_only("pkg:npm/b@1", "hardening", count=47)])
+        md = render_summary(delta, "m")
+        assert_order(md, ["`pkg:npm/b@1`", "`pkg:npm/a@1`"])
+
+    def test_wider_blast_radius_first(self):
+        delta = Delta(new=[cve("pkg:npm/a@1", "CVE-ONE"),
+                           *esbuild_fanout("CVE-MANY", n=5)])
+        assert_order(render_summary(delta, "m"), ["CVE-MANY", "CVE-ONE"])
+
+    def test_order_does_not_depend_on_input_order(self):
+        findings = [cve("pkg:npm/a@1", "CVE-1", "warn", 9.8),
+                    cve("pkg:npm/b@1", "CVE-2", score=5.0),
+                    count_only("pkg:npm/c@1", "secrets", count=3),
+                    count_only("pkg:npm/d@1", "hardening", count=9),
+                    *esbuild_fanout("CVE-3", n=3)]
+        forward = render_summary(Delta(new=findings), "m")
+        backward = render_summary(Delta(new=findings[::-1]), "m")
+        assert forward == backward
+
+    def test_the_cap_hides_the_least_urgent_rows(self):
+        """The urgent rows sort last by package name, which is what decided
+        what got cut before the sort."""
+        noise = [cve(f"pkg:npm/a{i:02d}@1", f"CVE-LOW-{i:02d}", "warn", 3.0)
+                 for i in range(MAX_ROWS_ISSUE)]
+        urgent = [cve("pkg:npm/zz-urgent@1", "CVE-URGENT", "fail", 9.8),
+                  count_only("pkg:npm/zz-secret@1", "secrets")]
+        comment = render_issue_comment(Delta(new=noise + urgent),
+                                       critical=False)
+        assert_order(comment, ["secrets", "CVE-URGENT"])
+        assert "CVE-LOW-00" in comment
+        assert "and 2 more distinct findings not shown" in comment
+
+    def test_worsened_escalations_outrank_count_increases(self):
+        grew = Change(count_only("pkg:npm/a@1", "secrets", "fail", 1),
+                      count_only("pkg:npm/a@1", "secrets", "fail", 30))
+        escalated = Change(count_only("pkg:npm/z@1", "hardening", "warn", 1),
+                           count_only("pkg:npm/z@1", "hardening", "fail", 1))
+        md = render_summary(Delta(changed=[grew, escalated]), "m")
+        assert_order(md, ["status escalated", "count increased"])
+
+    def test_worsened_larger_increase_first(self):
+        small = Change(count_only("pkg:npm/a@1", "secrets", count=10),
+                       count_only("pkg:npm/a@1", "secrets", count=11))
+        large = Change(count_only("pkg:npm/b@1", "secrets", count=2),
+                       count_only("pkg:npm/b@1", "secrets", count=10))
+        md = render_summary(Delta(changed=[small, large]), "m")
+        assert_order(md, ["`pkg:npm/b@1`", "`pkg:npm/a@1`"])
+
+    def test_resolved_order_ignores_the_status_it_no_longer_shows(self):
+        delta = Delta(resolved=[cve("pkg:npm/a@1", "CVE-FAIL", "fail", 4.0),
+                                cve("pkg:npm/b@1", "CVE-WARN", "warn", 9.8)])
+        assert_order(render_summary(delta, "m"), ["CVE-WARN", "CVE-FAIL"])
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
