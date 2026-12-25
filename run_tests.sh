@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the test suite in Docker, across the same Python versions as CI.
 #
-#   ./run_tests.sh                      # CI's matrix: 3.9 and 3.12
+#   ./run_tests.sh                      # CI's matrix: 3.10 and 3.12
 #   ./run_tests.sh 3.12                 # one version
 #   ./run_tests.sh 3.12 -- -k gh_issue  # extra arguments for pytest
 set -euo pipefail
@@ -18,7 +18,7 @@ if [[ "${1:-}" == "--" ]]; then
 fi
 pytest_args=("$@")
 if [[ ${#versions[@]} -eq 0 ]]; then
-  versions=(3.9 3.12)
+  versions=(3.10 3.12)
 fi
 
 status=0
