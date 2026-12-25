@@ -31,8 +31,11 @@ for version in "${versions[@]}"; do
   # cannot reach PyPI on the default bridge network.
   # ${arr[@]+...}: bash < 4.4 (macOS ships 3.2) treats expanding an empty
   # array as unbound under `set -u`.
+  # :Z relabels the mount so an SELinux host (Fedora, RHEL) lets the
+  # container read it; without it pytest dies with "Permission denied" on
+  # the first file it opens. It only matters where SELinux is enforcing.
   if ! docker run --rm --network host \
-    -v "$PWD:/src:ro" -w /src \
+    -v "$PWD:/src:ro,Z" -w /src \
     -v dependency-monitor-pip:/root/.cache/pip \
     -e PYTHONDONTWRITEBYTECODE=1 \
     -e PIP_DISABLE_PIP_VERSION_CHECK=1 \
