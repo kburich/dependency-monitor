@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the test suite in Docker, across the same Python versions as CI.
+# Run the test suite in a container, across the same Python versions as CI.
+# Uses Docker, or Podman where Docker is not installed.
 #
 #   ./run_tests.sh                      # CI's matrix: 3.10 and 3.12
 #   ./run_tests.sh 3.12                 # one version
@@ -7,6 +8,15 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+
+if command -v docker >/dev/null 2>&1; then
+  engine=docker
+elif command -v podman >/dev/null 2>&1; then
+  engine=podman
+else
+  echo "run_tests.sh: needs Docker or Podman, and found neither on PATH" >&2
+  exit 1
+fi
 
 versions=()
 while [[ $# -gt 0 && "$1" != "--" ]]; do
@@ -34,12 +44,14 @@ for version in "${versions[@]}"; do
   # :Z relabels the mount so an SELinux host (Fedora, RHEL) lets the
   # container read it; without it pytest dies with "Permission denied" on
   # the first file it opens. It only matters where SELinux is enforcing.
-  if ! docker run --rm --network host \
+  # The image name is fully qualified because Podman may refuse or prompt on
+  # a short name, depending on its registries.conf.
+  if ! "$engine" run --rm --network host \
     -v "$PWD:/src:ro,Z" -w /src \
     -v dependency-monitor-pip:/root/.cache/pip \
     -e PYTHONDONTWRITEBYTECODE=1 \
     -e PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    "python:${version}-slim" \
+    "docker.io/library/python:${version}-slim" \
     bash -c 'python -m pip install --quiet pytest &&
              exec python -m pytest tests/ -v -p no:cacheprovider "$@"' \
       _ ${pytest_args[@]+"${pytest_args[@]}"}; then
