@@ -326,9 +326,11 @@ class TestUrgencyOrder:
         assert_order(md, ["`pkg:npm/b@1`", "`pkg:npm/a@1`"])
 
     def test_wider_blast_radius_first(self):
-        delta = Delta(new=[cve("pkg:npm/a@1", "CVE-ONE"),
-                           *esbuild_fanout("CVE-MANY", n=5)])
-        assert_order(render_summary(delta, "m"), ["CVE-MANY", "CVE-ONE"])
+        """The ids sort against the package count, so only the package
+        count can put CVE-Z-MANY first; the id tiebreak would reverse it."""
+        delta = Delta(new=[cve("pkg:npm/a@1", "CVE-A-ONE"),
+                           *esbuild_fanout("CVE-Z-MANY", n=5)])
+        assert_order(render_summary(delta, "m"), ["CVE-Z-MANY", "CVE-A-ONE"])
 
     def test_order_does_not_depend_on_input_order(self):
         findings = [cve("pkg:npm/a@1", "CVE-1", "warn", 9.8),
@@ -368,6 +370,22 @@ class TestUrgencyOrder:
                        count_only("pkg:npm/b@1", "secrets", count=10))
         md = render_summary(Delta(changed=[small, large]), "m")
         assert_order(md, ["`pkg:npm/b@1`", "`pkg:npm/a@1`"])
+
+    def test_worsened_fail_outranks_warn_when_neither_escalated(self):
+        warn = Change(count_only("pkg:npm/a@1", "secrets", "warn", 1),
+                      count_only("pkg:npm/a@1", "secrets", "warn", 30))
+        fail = Change(count_only("pkg:npm/z@1", "secrets", "fail", 1),
+                      count_only("pkg:npm/z@1", "secrets", "fail", 2))
+        md = render_summary(Delta(changed=[warn, fail]), "m")
+        assert_order(md, ["`pkg:npm/z@1`", "`pkg:npm/a@1`"])
+
+    def test_worsened_higher_scores_first(self):
+        low = Change(cve("pkg:npm/a@1", "CVE-A-LOW", "warn", 4.0),
+                     cve("pkg:npm/a@1", "CVE-A-LOW", "fail", 4.0))
+        high = Change(cve("pkg:npm/z@1", "CVE-Z-HIGH", "warn", 9.1),
+                      cve("pkg:npm/z@1", "CVE-Z-HIGH", "fail", 9.1))
+        md = render_summary(Delta(changed=[low, high]), "m")
+        assert_order(md, ["CVE-Z-HIGH", "CVE-A-LOW"])
 
     def test_resolved_order_ignores_the_status_it_no_longer_shows(self):
         delta = Delta(resolved=[cve("pkg:npm/a@1", "CVE-FAIL", "fail", 4.0),

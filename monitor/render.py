@@ -84,13 +84,20 @@ def _urgency_key(f: Finding, purls: List[str], with_status: bool = True,
     not the dedup ranking in diff._rank, and it is not "severity", which
     names the critical/standard bucket and is constant within one table.
 
-    Status leads. rl-protect sets it once per package and category, from
-    exploitation data as well as CVSS, so a fail can mean an actively
-    exploited CVE that a higher base score elsewhere would not. Then the
-    category, then the CVSS score with unscored rows last (only
-    vulnerabilities carry one, and status has already placed the row), then
-    the count, then how many packages the row covers. The finding id is a
-    readable tiebreak; ties beyond it keep diff order, which is sorted.
+    Status leads within this key. rl-protect sets it once per package and
+    category, from exploitation data as well as CVSS, so a fail can mean an
+    actively exploited CVE that a higher base score elsewhere would not. The
+    worsened table puts escalations ahead of this whole key; see
+    _group_changes. Then the category, then the CVSS score, then the count,
+    then how many packages the row covers. The finding id is a readable
+    tiebreak; ties beyond it keep diff order, which is sorted.
+
+    Unscored rows sort last among rows of the same status and category.
+    coerce_score treats a missing score as unknown, not benign, and status
+    and category have already placed the row, so this only orders it within
+    that narrow range. Sorting unknown first would let a vendor data gap
+    outrank a known 9.8. Only vulnerabilities carry a score; the other
+    categories are unscored by design and compete only among themselves.
     """
     status = STATUS_RANK.get(f.status, 0) if with_status else 0
     score = f.score if f.score is not None else -1.0
