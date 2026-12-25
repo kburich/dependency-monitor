@@ -8,7 +8,12 @@ Consumers pin the floating major tag (`@v4`), which always points at the
 newest release in the `4.x` line. Pin an exact tag (`@v4.0.0`) if you need
 behaviour to stay frozen.
 
-## [Unreleased]
+## [4.1.0] - 2026-12-25
+
+Two changes to what you read, with no new inputs or outputs and no baseline
+migration: a rejected or empty token now says what went wrong and how to fix
+it, and alert tables list the most urgent rows first. Workflows pinned to
+`@v4` pick it up on their next run.
 
 ### Changed
 
@@ -492,6 +497,7 @@ Initial release.
 - `alert-on-first-run` for repositories that want the initial backlog
   reported rather than absorbed into the baseline.
 
+[4.1.0]: https://github.com/kburich/dependency-monitor/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/kburich/dependency-monitor/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/kburich/dependency-monitor/compare/v3.0.0...v4.0.0
 [3.0.0]: https://github.com/kburich/dependency-monitor/compare/v2.0.0...v3.0.0
