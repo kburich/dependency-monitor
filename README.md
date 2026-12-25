@@ -156,7 +156,12 @@ starts — download the `delta-artifact` instead.
   scan can produce 1200+ findings from 58 distinct CVEs. The complete,
   ungrouped delta is uploaded as a workflow artifact on every run — named by
   the `delta-artifact` output and kept for 90 days — which is what the
-  comment's truncation notice points at.
+  comment's truncation notice points at. Rows are sorted most urgent first,
+  so the ones the cap hides are the least urgent: fails before warnings,
+  then by category (malware, tampering, secrets, vulnerabilities, licenses,
+  hardening), then by CVSS score. Status is set per package, so every CVE in
+  a failing package sorts with the fails. `delta.json` stays in package
+  order.
 - **A resolution never opens an issue**: with no open issue for its bucket, a
   resolution-only run posts nothing — there is nothing to alert on.
 - **Two units, both labelled**: counters and headlines are package-level (one

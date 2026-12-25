@@ -18,6 +18,17 @@ behaviour to stay frozen.
   and the fix: generate a new token and update the `RL_TOKEN` secret.
 - An empty `rl-token` is reported as a missing secret or input, instead of
   rl-protect's argument-parsing error.
+- Alert tables list rows most urgent first instead of alphabetically by
+  package, so the rows the 40-row cap hides from an issue comment are the
+  least urgent ones. Fails come before warnings, then categories in the order
+  malware, tampering, secrets, vulnerabilities, licenses, hardening, then
+  CVSS score, issue count and the number of affected packages. In the
+  worsened table, warn-to-fail escalations come first and the size of a count
+  increase stands in for the count. The resolved table orders the same way
+  without status. Only the rendered tables change: the baseline and
+  `delta.json` keep package order, and no inputs or outputs change. Comments
+  posted before the upgrade keep their old order, so a rolling issue's thread
+  shows both.
 
 ## [4.0.1] - 2026-09-21
 
