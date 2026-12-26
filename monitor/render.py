@@ -11,7 +11,7 @@ open-findings page is a committed file, not a comment, so it is not capped.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from .diff import Change, Delta
 from .normalize import CATEGORY_URGENCY, STATUS_RANK, Finding
@@ -385,7 +385,8 @@ def render_issue_comment(delta: Delta, critical: bool,
     return _clip("\n".join(lines))
 
 
-def render_open_findings(findings: List[Finding], manifest: str) -> str:
+def render_open_findings(findings: List[Finding], manifest: str,
+                         unchecked: Sequence[Tuple[str, str]] = ()) -> str:
     """Markdown for the open-findings page committed next to the baseline.
 
     Every finding and every affected package, uncapped: this is the one place
@@ -393,6 +394,9 @@ def render_open_findings(findings: List[Finding], manifest: str) -> str:
     compared and committed like the baseline, and a stamp would commit it
     after every scan. The input is sorted for the same reason: a group shows
     the score of its first finding, so report order must not pick it.
+
+    `unchecked` packages come first: without them, "No open findings." would
+    read as an all-clear for packages nobody looked at.
     """
     findings = sorted(findings, key=lambda f: (f.key, f.purl))
     critical = [f for f in findings if f.severity == "critical"]
@@ -401,6 +405,13 @@ def render_open_findings(findings: List[Finding], manifest: str) -> str:
     lines = ["# Open findings", "", f"Manifest: `{manifest}`", "",
              "Findings open as of the latest scan. This page is updated "
              "automatically whenever they change.", ""]
+    if unchecked:
+        lines += ["## Not checked", "",
+                  "The latest scan could not check these packages, so any "
+                  "findings they have are missing from this page.", "",
+                  "| Package | Reason |", "|---|---|",
+                  *(f"| {_code_cell(purl)} | {_cell(reason)} |"
+                    for purl, reason in unchecked), ""]
     for heading, bucket in (("Malware and tampering", critical),
                             ("Other findings", standard)):
         lines += [f"## {heading}", "",

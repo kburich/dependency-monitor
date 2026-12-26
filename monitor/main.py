@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .diff import Delta, diff
-from .normalize import Finding, normalize, scan_metadata
+from .normalize import (Finding, normalize, scan_metadata,
+                        unchecked_packages)
 from .render import (issue_title, render_issue_comment, render_open_findings,
                      render_summary)
 
@@ -213,7 +214,8 @@ def run(argv: Optional[List[str]] = None) -> int:
     # compares it with the committed copy, which is how a monitor upgraded
     # from a version without the page gets one on its next run.
     open_findings_path = args.out_dir / "open_findings.md"
-    open_findings_path.write_text(render_open_findings(current, manifest))
+    open_findings_path.write_text(render_open_findings(
+        current, manifest, unchecked_packages(report)))
 
     summary_md = render_summary(
         delta, manifest, first_run=first_run,

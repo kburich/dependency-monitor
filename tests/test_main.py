@@ -1,10 +1,11 @@
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from monitor.main import _durable, load_baseline, run, write_baseline
-from monitor.normalize import Finding
+from monitor.normalize import Finding, unchecked_packages
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -238,6 +239,55 @@ def test_the_open_findings_page_follows_the_scan(env):
     assert "| malware |" in pages[1]
     # resolved again: gone from the page, which is back to exactly what it was
     assert pages[2] == pages[0]
+
+
+def test_the_open_findings_page_does_not_change_with_the_date(env, monkeypatch):
+    """The page is committed whenever it differs, so anything that moves
+    with the clock would add a commit after every scheduled scan."""
+    tmp_path, gh_out = env
+    pages = []
+    for day in (1, 2):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 1, day, tzinfo=tz)
+        monkeypatch.setattr("monitor.main.datetime", Clock)
+        gh_out.write_text("")
+        invoke(tmp_path, "report_baseline.json", out_dir=f"out{day}")
+        pages.append(Path(outputs(gh_out)["open-findings"]).read_text())
+    assert pages[0] == pages[1]
+
+
+def test_packages_the_scan_could_not_check_reach_the_page(env):
+    tmp_path, gh_out = env
+    report = json.loads((FIXTURES / "report_new_malware.json").read_text())
+    body = report["analysis"]["report"]
+    body["errors"] = [
+        {"purl": p["purl"], "error": {"code": 404, "info": "Package not found"}}
+        for p in body["packages"]]
+    purls = [p["purl"] for p in body["packages"]]
+    body["packages"] = []
+    path = tmp_path / "errors.json"
+    path.write_text(json.dumps(report))
+
+    # An absolute path replaces the fixtures folder it is joined to.
+    invoke(tmp_path, str(path))
+    page = Path(outputs(gh_out)["open-findings"]).read_text()
+    assert purls
+    for purl in purls:
+        assert f"| `{purl}` | Package not found |" in page
+
+
+@pytest.mark.parametrize("errors,expected", [
+    (None, []),
+    ([{"purl": "b", "error": {"code": 404}}, {"purl": "a", "error": "x"}],
+     [("a", "x"), ("b", "404")]),
+    (["boom", {"purl": "a"}],
+     [("a", "no reason given"), ("unknown package", "boom")]),
+])
+def test_unchecked_packages_tolerates_other_shapes(errors, expected):
+    report = {"analysis": {"report": {"errors": errors}}}
+    assert unchecked_packages(report) == expected
 
 
 class TestRewriteContract:

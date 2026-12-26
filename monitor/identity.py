@@ -153,8 +153,8 @@ def open_findings_path(baseline_path: str) -> str:
 
     Monitors may share a branch and a folder by giving each its own
     `baseline-path`, so the page takes the baseline's name whenever that is
-    not the default one. Only a `.json` suffix is dropped, so `web` and
-    `web.json` stay apart too.
+    not the default one. A `.json` suffix is dropped for a readable name, so
+    baselines called `web` and `web.json` in one folder would share a page.
     """
     folder, name = posixpath.split(posixpath.normpath(baseline_path))
     if name.endswith(".json"):

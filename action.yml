@@ -142,6 +142,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         BASELINE_BRANCH: ${{ inputs.baseline-branch }}
+        BASELINE_PATH: ${{ inputs.baseline-path }}
         COMMIT_BASELINE: ${{ inputs.commit-baseline }}
         EVENT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
@@ -193,6 +194,13 @@ runs:
         # configuration, so mode 1's push failure stays the backstop.
         if [[ -z "$BASELINE_BRANCH" && "$DRY_RUN" == "false" \
               && "$COMMIT_BASELINE" == "true" ]]; then
+          # An ignored baseline is never committed, so every run would be a
+          # first run and none would ever alert. A tracked file is not
+          # reported here, whatever .gitignore says.
+          if git check-ignore -q -- "$BASELINE_PATH"; then
+            echo "::error::baseline-branch is empty, which commits the baseline to '$DEFAULT' — but .gitignore excludes '$BASELINE_PATH', so it would never be saved and no run would alert. Remove that ignore rule, or leave baseline-branch at 'auto' to keep the baseline on a dedicated branch instead."
+            exit 1
+          fi
           PROTECTED="$(gh api "repos/$GITHUB_REPOSITORY/branches/$DEFAULT" --jq .protected 2>/dev/null || echo unknown)"
           if [[ "$PROTECTED" == "true" ]]; then
             echo "::error::baseline-branch is empty, which commits the baseline to '$DEFAULT' — but that branch is protected and will reject the push. Leave baseline-branch at 'auto' to keep the baseline on a dedicated branch instead."

@@ -71,7 +71,8 @@ the complete history, newest at the bottom.
 **Open findings.** To see everything that is open right now, including what
 the first run found, follow the "open findings" link in any alert or job
 summary. It leads to `OPEN_FINDINGS.md`, a page that lists every open finding
-and every affected package, malware and tampering first. The action commits it
+and every affected package, malware and tampering first. Packages the scan
+could not check are listed at the top. The action commits the page
 next to the baseline, by default on the `dependency-baseline/<monitor-id>`
 branch, and updates it whenever the findings change. A baseline with another
 name gets its own page: `web.json` goes with `OPEN_FINDINGS-web.md`. With

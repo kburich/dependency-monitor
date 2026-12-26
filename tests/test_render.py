@@ -440,6 +440,19 @@ class TestOpenFindingsPage:
         assert "ua-parser-js" in critical.split("## Malware and tampering")[1]
         assert "CVE-1" in standard and "CVE-1" not in critical
 
+    def test_tampering_is_listed_with_malware(self):
+        page = render_open_findings(
+            [count_only("pkg:npm/t@1", "tampering"), malware()], "m")
+        critical, standard = page.split("## Other findings")
+        assert "`pkg:npm/t@1`" in critical and "ua-parser-js" in critical
+        assert "No open findings." in standard
+
+    def test_unchecked_packages_come_before_any_all_clear(self):
+        page = render_open_findings([], "m", [("pkg:npm/gone@1", "Not | found")])
+        assert "| `pkg:npm/gone@1` | Not \\| found |" in page
+        assert page.index("## Not checked") < page.index("No open findings.")
+        assert "Not checked" not in render_open_findings([], "m")
+
     def test_an_empty_section_says_so(self):
         assert render_open_findings([], "m").count("No open findings.") == 2
         assert render_open_findings([malware()], "m").count(

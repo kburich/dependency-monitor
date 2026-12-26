@@ -19,11 +19,20 @@ behaviour to stay frozen.
   recorded without alerting, which until now was readable only as JSON. A
   baseline with another name gets its own page: `web.json` goes with
   `OPEN_FINDINGS-web.md`. Existing monitors get the page on their next run,
-  in one extra commit if no finding changed.
+  in one extra commit if no finding changed. Packages that rl-protect could
+  not check are listed at the top, so an empty page is not mistaken for an
+  all-clear.
 - An "open findings" link to that page in the headline of every issue post
   and in every job summary. A rolling issue that is already open gets it with
   its next comment. The link is left out when `commit-baseline` is `false`,
   because the page is not pushed then.
+
+### Fixed
+
+- A baseline kept on the default branch (`baseline-branch: ""`) but excluded
+  by `.gitignore` now fails the run before scanning, with an error that says
+  so. It was never committed, so every run counted as a first run and nothing
+  ever alerted, while the job stayed green.
 
 ## [4.1.0] - 2026-12-25
 
