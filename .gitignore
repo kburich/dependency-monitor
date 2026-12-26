@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 rl-protect.report.json
 .claude/
+IDEAS.md
