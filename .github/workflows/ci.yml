@@ -36,6 +36,8 @@ jobs:
             --manifest package-lock.json \
             --out-dir /tmp/out
           test -s /tmp/baseline.json
+          # What the first run records without alerting is still listed.
+          grep -q "CVE-2021-27292" /tmp/out/open_findings.md
       - name: Second run detects malware delta
         run: |
           python -m monitor.main \

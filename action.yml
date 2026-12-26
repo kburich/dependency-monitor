@@ -276,11 +276,17 @@ runs:
         MANIFEST: ${{ steps.manifest.outputs.path }}
         MONITOR_ID: ${{ inputs.monitor-id }}
         BASELINE_BRANCH: ${{ inputs.baseline-branch }}
+        BASELINE_PATH: ${{ inputs.baseline-path }}
+        REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        SCANNED_BRANCH: ${{ steps.guard.outputs.scanned-branch }}
       run: |
         python -m monitor.identity \
           --manifest "$MANIFEST" \
           --monitor-id "$MONITOR_ID" \
-          --baseline-branch "$BASELINE_BRANCH"
+          --baseline-branch "$BASELINE_BRANCH" \
+          --baseline-path "$BASELINE_PATH" \
+          --repo-url "$REPO_URL" \
+          --scanned-branch "$SCANNED_BRANCH"
 
     - name: Scan with rl-protect
       shell: bash
@@ -342,8 +348,15 @@ runs:
         BASELINE_FILE: ${{ steps.baseline.outputs.file }}
         MANIFEST: ${{ steps.manifest.outputs.path }}
         ALERT_ON_FIRST_RUN: ${{ inputs.alert-on-first-run }}
+        OPEN_FINDINGS_URL: ${{ steps.identity.outputs.open-findings-url }}
+        # Same condition as the commit step: the page is linked only when
+        # this run is going to push it.
+        WILL_COMMIT: ${{ inputs.commit-baseline == 'true' && steps.guard.outputs.dry-run != 'true' }}
       run: |
         EXTRA=()
+        if [[ "$WILL_COMMIT" == "true" ]]; then
+          EXTRA+=(--open-findings-url "$OPEN_FINDINGS_URL")
+        fi
         if [[ "$ALERT_ON_FIRST_RUN" == "true" ]]; then
           EXTRA+=(--alert-on-first-run)
         fi
@@ -352,7 +365,7 @@ runs:
           --baseline "$BASELINE_FILE" \
           --manifest "$MANIFEST" \
           --out-dir "$RUNNER_TEMP/dependency-monitor-out" \
-          "${EXTRA[@]}"
+          ${EXTRA[@]+"${EXTRA[@]}"}
 
     # Uploaded before the notification, and unconditionally: the delta
     # comment groups its rows and caps its tables, so for a large scan the
@@ -450,17 +463,28 @@ runs:
         BASELINE_BRANCH: ${{ steps.identity.outputs.baseline-branch }}
         BASELINE_FILE: ${{ steps.baseline.outputs.file }}
         SCANNED_BRANCH: ${{ steps.guard.outputs.scanned-branch }}
+        FINDINGS_FILE: ${{ steps.diff.outputs.open-findings }}
+        FINDINGS_PATH: ${{ steps.identity.outputs.open-findings-path }}
       run: |
+        # The open-findings page is committed together with the baseline, so
+        # the two cannot disagree. It is compared on its own as well: a
+        # monitor that has a baseline but no page yet gets one on a quiet
+        # run. Force-added, because a .gitignore that lets only the baseline
+        # through would otherwise fail `git add` and lose the baseline too.
         git config user.name "dependency-monitor[bot]"
         git config user.email "dependency-monitor@users.noreply.github.com"
 
         if [[ -z "$BASELINE_BRANCH" ]]; then
           # Mode 1: baseline lives on the scanned branch.
-          if [[ -z "$(git status --porcelain -- "$BASELINE_PATH")" ]]; then
+          mkdir -p "$(dirname "$FINDINGS_PATH")"
+          cp "$FINDINGS_FILE" "$FINDINGS_PATH"
+          git add -f -- "$FINDINGS_PATH"
+          if [[ -n "$(git status --porcelain -- "$BASELINE_PATH")" ]]; then
+            git add -- "$BASELINE_PATH"
+          elif git diff --cached --quiet -- "$FINDINGS_PATH"; then
             echo "Baseline unchanged — nothing to commit"
             exit 0
           fi
-          git add -- "$BASELINE_PATH"
           git commit -m "chore(rl-protect): update findings baseline [skip ci]"
           # Push first — usually nothing has advanced, so history is never
           # rewritten. Rebase only on rejection, and never swallow a failure:
@@ -498,7 +522,7 @@ runs:
         # Retried like mode 1, and for the same reason — a rejected push must
         # not end the run with the baseline uncommitted and the delta already
         # posted. Resolving is simpler here: each attempt rebuilds from the
-        # branch's current tip and stages only this monitor's own path, so
+        # branch's current tip and stages only this monitor's own paths, so
         # another monitor's concurrent commit is preserved rather than
         # conflicted with. Same-monitor overlap is already serialised by the
         # workflow's concurrency group, but that group lives in a file the
@@ -520,7 +544,9 @@ runs:
           fi
           mkdir -p "$WORKTREE/$(dirname "$BASELINE_PATH")"
           cp "$BASELINE_FILE" "$WORKTREE/$BASELINE_PATH"
+          cp "$FINDINGS_FILE" "$WORKTREE/$FINDINGS_PATH"
           git -C "$WORKTREE" add -- "$BASELINE_PATH"
+          git -C "$WORKTREE" add -f -- "$FINDINGS_PATH"
           if git -C "$WORKTREE" diff --cached --quiet 2>/dev/null \
              && git -C "$WORKTREE" rev-parse --verify --quiet HEAD >/dev/null; then
             echo "Baseline unchanged — nothing to commit"

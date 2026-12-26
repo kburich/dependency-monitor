@@ -8,6 +8,23 @@ Consumers pin the floating major tag (`@v4`), which always points at the
 newest release in the `4.x` line. Pin an exact tag (`@v4.0.0`) if you need
 behaviour to stay frozen.
 
+## [Unreleased]
+
+### Added
+
+- `OPEN_FINDINGS.md`, a page listing every open finding and every affected
+  package, malware and tampering first. It is committed next to the baseline
+  and in the same commit, so by default it is on the
+  `dependency-baseline/<monitor-id>` branch. It includes what the first run
+  recorded without alerting, which until now was readable only as JSON. A
+  baseline with another name gets its own page: `web.json` goes with
+  `OPEN_FINDINGS-web.md`. Existing monitors get the page on their next run,
+  in one extra commit if no finding changed.
+- An "open findings" link to that page in the headline of every issue post
+  and in every job summary. A rolling issue that is already open gets it with
+  its next comment. The link is left out when `commit-baseline` is `false`,
+  because the page is not pushed then.
+
 ## [4.1.0] - 2026-12-25
 
 Two changes to what you read, with no new inputs or outputs and no baseline

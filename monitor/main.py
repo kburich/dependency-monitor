@@ -26,7 +26,8 @@ from typing import Dict, List, Optional
 
 from .diff import Delta, diff
 from .normalize import Finding, normalize, scan_metadata
-from .render import issue_title, render_issue_comment, render_summary
+from .render import (issue_title, render_issue_comment, render_open_findings,
+                     render_summary)
 
 #: 3 dropped the cumulative stats block and the per-record `alerted` flags.
 #: The rolling issues are append-only alert logs, so nothing consumes either
@@ -178,6 +179,10 @@ def run(argv: Optional[List[str]] = None) -> int:
                         help="Treat all findings as new when no baseline exists")
     parser.add_argument("--run-url", default=os.environ.get("MONITOR_RUN_URL", ""),
                         help="Workflow run URL to link from delta comments")
+    parser.add_argument("--open-findings-url", default="",
+                        help="URL the open-findings page will be committed "
+                        "at, to link from comments and the summary; empty "
+                        "when it is not going to be committed")
     args = parser.parse_args(argv)
 
     with open(args.report) as fh:
@@ -204,7 +209,15 @@ def run(argv: Optional[List[str]] = None) -> int:
         json.dump(delta.to_dict(), fh, indent=2)
         fh.write("\n")
 
-    summary_md = render_summary(delta, manifest, first_run=first_run)
+    # Written on every run, not only when findings change: the commit step
+    # compares it with the committed copy, which is how a monitor upgraded
+    # from a version without the page gets one on its next run.
+    open_findings_path = args.out_dir / "open_findings.md"
+    open_findings_path.write_text(render_open_findings(current, manifest))
+
+    summary_md = render_summary(
+        delta, manifest, first_run=first_run,
+        open_findings_url=args.open_findings_url or None)
     summary_path = args.out_dir / "summary.md"
     summary_path.write_text(summary_md)
     _github_step_summary(summary_md)
@@ -227,7 +240,8 @@ def run(argv: Optional[List[str]] = None) -> int:
         comment_path = args.out_dir / f"issue_{name}_comment.md"
         comment_path.write_text(render_issue_comment(
             delta, critical, manifest=manifest,
-            run_url=args.run_url or None, date=date))
+            run_url=args.run_url or None, date=date,
+            open_findings_url=args.open_findings_url or None))
         comment_files[name] = comment_path
         alerting[name] = bool(new or changed)
 
@@ -251,6 +265,7 @@ def run(argv: Optional[List[str]] = None) -> int:
         "has-updates": str(bool(comment_files)).lower(),
         "delta-json": delta_path,
         "summary-md": summary_path,
+        "open-findings": open_findings_path,
         "issue-critical-comment": comment_files.get("critical", ""),
         "issue-standard-comment": comment_files.get("standard", ""),
         # Whether the bucket's delta carries alerts (new/worsened) rather

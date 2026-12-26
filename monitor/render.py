@@ -1,11 +1,12 @@
-"""Render a Delta into Markdown: the job summary and the delta comments.
+"""Render Markdown: the job summary, the delta comments, the open-findings page.
 
 Real reports are large and highly repetitive: a single Go-based npm package
 ships ~20 per-platform variants that each carry the same stdlib CVEs, so 58
 distinct CVEs can expand to 1200+ findings. Rows are therefore grouped by
 finding (not by package), sorted most urgent first so the rows the cap hides
 are the least urgent ones, tables are capped, and comments are clipped to
-GitHub's hard body limit so the `gh issue create` call can never 422.
+GitHub's hard body limit so the `gh issue create` call can never 422. The
+open-findings page is a committed file, not a comment, so it is not capped.
 """
 
 from __future__ import annotations
@@ -68,8 +69,10 @@ def _code_cell(value) -> str:
     return f"`{text}`"
 
 
-def _packages_cell(purls: List[str]) -> str:
-    shown = [_code_cell(p) for p in purls[:MAX_PACKAGES_PER_ROW]]
+def _packages_cell(purls: List[str],
+                   max_packages: Optional[int] = MAX_PACKAGES_PER_ROW) -> str:
+    """The affected packages, all of them when `max_packages` is None."""
+    shown = [_code_cell(p) for p in purls[:max_packages]]
     extra = len(purls) - len(shown)
     if extra > 0:
         shown.append(f"+{extra} more")
@@ -153,8 +156,8 @@ def _group_changes(changes: List[Change]) -> List[Tuple[Change, List[str]]]:
                       count=r[0].after.count - r[0].before.count)))
 
 
-def _table(header: str, rows: List[str], total_groups: int, max_rows: int,
-           total_findings: int) -> str:
+def _table(header: str, rows: List[str], total_groups: int,
+           max_rows: Optional[int], total_findings: int) -> str:
     """Render the rows, then reconcile the two counts the reader can see.
 
     Headlines and the stats counters are package-level — one per (package,
@@ -178,9 +181,11 @@ def _table(header: str, rows: List[str], total_groups: int, max_rows: int,
     return out
 
 
-def _finding_table(findings: List[Finding], max_rows: int = MAX_ROWS_SUMMARY,
-                   resolved: bool = False) -> str:
-    """One row per distinct finding.
+def _finding_table(findings: List[Finding],
+                   max_rows: Optional[int] = MAX_ROWS_SUMMARY,
+                   resolved: bool = False,
+                   max_packages: Optional[int] = MAX_PACKAGES_PER_ROW) -> str:
+    """One row per distinct finding. None lifts either cap.
 
     A resolved finding has no status any more — the one it carried is the
     reason it was reported, and a "❌ fail" beside a finding that just went
@@ -196,7 +201,8 @@ def _finding_table(findings: List[Finding], max_rows: int = MAX_ROWS_SUMMARY,
     groups = _group_findings(findings, with_status=not resolved)
     rows = []
     for f, purls in groups:
-        cells = [_packages_cell(purls), _cell(f.category), _cell(f.finding_id)]
+        cells = [_packages_cell(purls, max_packages), _cell(f.category),
+                 _cell(f.finding_id)]
         if not resolved:
             cells.append(f"{_STATUS_EMOJI.get(f.status, '')} {_cell(f.status)}")
         cells += [_fmt_score(f.score), _cell(f.title)]
@@ -262,14 +268,18 @@ def _clip(body: str, limit: int = GITHUB_BODY_LIMIT) -> str:
     return keep + closer * _unclosed_details(keep) + notice
 
 
-def render_summary(delta: Delta, manifest: str, first_run: bool = False) -> str:
+def render_summary(delta: Delta, manifest: str, first_run: bool = False,
+                   open_findings_url: Optional[str] = None) -> str:
     """Markdown for the GitHub Actions job summary.
 
     The quota warning is not rendered here: it is measured by a later step in
     action.yml, after this summary has been written, and that step appends
     its own line to $GITHUB_STEP_SUMMARY.
     """
-    lines = ["# Dependency monitor", "", f"Manifest: `{manifest}`", ""]
+    head = f"Manifest: `{manifest}`"
+    if open_findings_url:
+        head += f" \u00b7 [open findings]({open_findings_url})"
+    lines = ["# Dependency monitor", "", head, ""]
 
     if first_run:
         lines += [
@@ -324,7 +334,8 @@ def _delta_headline(new_count: int, changed_count: int,
 def render_issue_comment(delta: Delta, critical: bool,
                          manifest: str = "",
                          run_url: Optional[str] = None,
-                         date: str = "") -> str:
+                         date: str = "",
+                         open_findings_url: Optional[str] = None) -> str:
     """Markdown for a delta comment on the rolling issue.
 
     Doubles as the body the issue is created with: the body is written once,
@@ -356,6 +367,8 @@ def render_issue_comment(delta: Delta, critical: bool,
         head += f" \u2014 {date}"
     if run_url:
         head += f" \u00b7 [workflow run]({run_url})"
+    if open_findings_url:
+        head += f" \u00b7 [open findings]({open_findings_url})"
 
     lines = [head, ""]
     lines += ["<details>", "<summary>Show the full delta</summary>", ""]
@@ -370,6 +383,30 @@ def render_issue_comment(delta: Delta, critical: bool,
                   _finding_table(resolved, MAX_ROWS_ISSUE, resolved=True), ""]
     lines += ["</details>"]
     return _clip("\n".join(lines))
+
+
+def render_open_findings(findings: List[Finding], manifest: str) -> str:
+    """Markdown for the open-findings page committed next to the baseline.
+
+    Every finding and every affected package, uncapped: this is the one place
+    a reader can see all of what is open. It carries no date, because it is
+    compared and committed like the baseline, and a stamp would commit it
+    after every scan. The input is sorted for the same reason: a group shows
+    the score of its first finding, so report order must not pick it.
+    """
+    findings = sorted(findings, key=lambda f: (f.key, f.purl))
+    critical = [f for f in findings if f.severity == "critical"]
+    standard = [f for f in findings if f.severity == "standard"]
+
+    lines = ["# Open findings", "", f"Manifest: `{manifest}`", "",
+             "Findings open as of the latest scan. This page is updated "
+             "automatically whenever they change.", ""]
+    for heading, bucket in (("Malware and tampering", critical),
+                            ("Other findings", standard)):
+        lines += [f"## {heading}", "",
+                  _finding_table(bucket, max_rows=None, max_packages=None)
+                  if bucket else "No open findings.", ""]
+    return "\n".join(lines)
 
 
 def issue_title(manifest: str, critical: bool) -> str:

@@ -209,6 +209,37 @@ def test_alert_on_first_run_flag(env):
     assert out["has-critical-alerts"] == "true"
 
 
+def test_the_open_findings_page_covers_the_silent_first_run(env):
+    """The first run records its findings without alerting, so the page is
+    the only readable place they appear."""
+    tmp_path, gh_out = env
+    invoke(tmp_path, "report_baseline.json",
+           extra=["--open-findings-url", "https://page"])
+    out = outputs(gh_out)
+    assert out["has-updates"] == "false"
+    assert "CVE-2021-27292" in Path(out["open-findings"]).read_text()
+    assert "[open findings](https://page)" in Path(out["summary-md"]).read_text()
+
+
+def test_the_open_findings_page_follows_the_scan(env):
+    tmp_path, gh_out = env
+    pages = []
+    for i, report in enumerate(["report_baseline.json",
+                                "report_new_malware.json",
+                                "report_baseline.json"]):
+        gh_out.write_text("")
+        invoke(tmp_path, report, out_dir=f"out{i}",
+               extra=["--open-findings-url", "https://page"])
+        out = outputs(gh_out)
+        pages.append(Path(out["open-findings"]).read_text())
+        if i:
+            comment = Path(out["issue-critical-comment"]).read_text()
+            assert "[open findings](https://page)" in comment.splitlines()[0]
+    assert "| malware |" in pages[1]
+    # resolved again: gone from the page, which is back to exactly what it was
+    assert pages[2] == pages[0]
+
+
 class TestRewriteContract:
     """Only a durable change justifies rewriting the baseline — the workflow
     commits and pushes it, so a field that moves on quiet runs re-commits a
