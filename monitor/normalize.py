@@ -229,6 +229,28 @@ def normalize(report: Dict[str, Any]) -> List[Finding]:
     return findings
 
 
+def unchecked_packages(report: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """(purl, reason) for each package the scan could not check, sorted.
+
+    rl-protect lists a package it cannot look up under `errors` instead of
+    `packages`, so its findings are absent, not resolved. The documented
+    entry is {"purl": ..., "error": {"code": 404, "info": ...}}; anything
+    shaped differently is still reported, because what matters to the reader
+    is that something went unchecked.
+    """
+    analysis = report.get("analysis") or {}
+    errors = (analysis.get("report") or {}).get("errors") or []
+    unchecked = set()
+    for entry in errors if isinstance(errors, list) else [errors]:
+        entry = entry if isinstance(entry, dict) else {"error": entry}
+        error = entry.get("error")
+        if isinstance(error, dict):
+            error = error.get("info") or error.get("code")
+        unchecked.add((str(entry.get("purl") or "unknown package"),
+                       str(error or "no reason given")))
+    return sorted(unchecked)
+
+
 def scan_metadata(report: Dict[str, Any]) -> Dict[str, Any]:
     """Pull scan-level metadata worth keeping in the baseline for audit."""
     analysis = report.get("analysis") or {}

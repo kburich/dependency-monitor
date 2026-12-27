@@ -9,6 +9,7 @@ from monitor.render import (
     _clip,
     _unclosed_details,
     render_issue_comment,
+    render_open_findings,
     render_summary,
 )
 
@@ -391,6 +392,79 @@ class TestUrgencyOrder:
         delta = Delta(resolved=[cve("pkg:npm/a@1", "CVE-FAIL", "fail", 4.0),
                                 cve("pkg:npm/b@1", "CVE-WARN", "warn", 9.8)])
         assert_order(render_summary(delta, "m"), ["CVE-WARN", "CVE-FAIL"])
+
+
+class TestOpenFindingsLink:
+    URL = "https://github.com/o/r/blob/b/.rl-protect/OPEN_FINDINGS.md"
+
+    @pytest.mark.parametrize("delta,critical", [
+        (Delta(new=[malware()]), True),
+        (Delta(new=[cve("pkg:npm/a@1")]), False),
+        (Delta(resolved=[cve("pkg:npm/a@1")]), False),
+    ])
+    def test_every_kind_of_post_links_the_page_in_its_headline(self, delta,
+                                                               critical):
+        comment = render_issue_comment(delta, critical, manifest="m",
+                                       run_url="https://run",
+                                       open_findings_url=self.URL)
+        assert comment.splitlines()[0].endswith(
+            f"[workflow run](https://run) · [open findings]({self.URL})")
+
+    def test_the_summary_links_it_even_when_nothing_changed(self):
+        for first_run in (True, False):
+            summary = render_summary(Delta(), "m", first_run=first_run,
+                                     open_findings_url=self.URL)
+            assert f"[open findings]({self.URL})" in summary
+
+    def test_no_link_without_a_url(self):
+        delta = Delta(new=[cve("pkg:npm/a@1")])
+        assert "open findings" not in render_issue_comment(delta, False)
+        assert "open findings" not in render_summary(delta, "m")
+
+
+class TestOpenFindingsPage:
+    def test_nothing_is_capped(self):
+        """The page is the one place that shows all of what is open."""
+        findings = esbuild_fanout(n=36) + [
+            cve(f"pkg:npm/p{i}@1", f"CVE-{i}") for i in range(150)]
+        page = render_open_findings(findings, "m")
+        assert all(f"`{f.purl}`" in page for f in findings)
+        assert "more" not in page
+        assert "not shown" not in page
+
+    def test_malware_has_its_own_section_ahead_of_the_rest(self):
+        page = render_open_findings(
+            [cve("pkg:npm/a@1", "CVE-1"), malware()], "web/package-lock.json")
+        assert "Manifest: `web/package-lock.json`" in page
+        critical, standard = page.split("## Other findings")
+        assert "ua-parser-js" in critical.split("## Malware and tampering")[1]
+        assert "CVE-1" in standard and "CVE-1" not in critical
+
+    def test_tampering_is_listed_with_malware(self):
+        page = render_open_findings(
+            [count_only("pkg:npm/t@1", "tampering"), malware()], "m")
+        critical, standard = page.split("## Other findings")
+        assert "`pkg:npm/t@1`" in critical and "ua-parser-js" in critical
+        assert "No open findings." in standard
+
+    def test_unchecked_packages_come_before_any_all_clear(self):
+        page = render_open_findings([], "m", [("pkg:npm/gone@1", "Not | found")])
+        assert "| `pkg:npm/gone@1` | Not \\| found |" in page
+        assert page.index("## Not checked") < page.index("No open findings.")
+        assert "Not checked" not in render_open_findings([], "m")
+
+    def test_an_empty_section_says_so(self):
+        assert render_open_findings([], "m").count("No open findings.") == 2
+        assert render_open_findings([malware()], "m").count(
+            "No open findings.") == 1
+
+    def test_it_does_not_depend_on_report_order(self):
+        """Any difference is a commit. The two scores matter: a grouped row
+        shows only one of them."""
+        findings = [cve("pkg:npm/a@1", score=5.0), cve("pkg:npm/b@1", score=9.0),
+                    malware(), count_only("pkg:npm/c@1", "secrets")]
+        assert (render_open_findings(findings, "m")
+                == render_open_findings(findings[::-1], "m"))
 
 
 if __name__ == "__main__":

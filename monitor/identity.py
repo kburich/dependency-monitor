@@ -23,10 +23,14 @@ label name:
 Usage:
     python -m monitor.identity \
         --manifest package-lock.json \
-        --baseline-branch auto
+        --baseline-branch auto \
+        --baseline-path .rl-protect/baseline.json \
+        --repo-url https://github.com/owner/repo \
+        --scanned-branch main
 
-Writes `id`, `baseline-branch`, `marker-standard` and `marker-critical` to
-$GITHUB_OUTPUT (or stdout when that is unset).
+Writes `id`, `baseline-branch`, `marker-standard`, `marker-critical`,
+`open-findings-path` and `open-findings-url` to $GITHUB_OUTPUT (or stdout when
+that is unset).
 """
 
 from __future__ import annotations
@@ -34,9 +38,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import posixpath
 import re
 import sys
 from typing import List, Optional
+from urllib.parse import quote
 
 #: Prefix of the orphan branch each monitor stores its baseline on.
 BASELINE_BRANCH_PREFIX = "dependency-baseline"
@@ -61,6 +67,9 @@ _HASH_LEN = 6
 #: The sentinel meaning "derive it"; see the module docstring for the tri-state
 #: `--baseline-branch` takes.
 AUTO = "auto"
+
+#: Where the baseline lives unless `baseline-path` says otherwise.
+DEFAULT_BASELINE_PATH = ".rl-protect/baseline.json"
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _RUNS = re.compile(r"-{2,}")
@@ -139,6 +148,26 @@ def resolve_baseline_branch(value: str, identity: str) -> str:
     return value
 
 
+def open_findings_path(baseline_path: str) -> str:
+    """Repo path of the open-findings page, beside the baseline it reflects.
+
+    Monitors may share a branch and a folder by giving each its own
+    `baseline-path`, so the page takes the baseline's name whenever that is
+    not the default one. A `.json` suffix is dropped for a readable name, so
+    baselines called `web` and `web.json` in one folder would share a page.
+    """
+    folder, name = posixpath.split(posixpath.normpath(baseline_path))
+    if name.endswith(".json"):
+        name = name[:-len(".json")]
+    suffix = "" if name == "baseline" else f"-{name}"
+    return posixpath.join(folder, f"OPEN_FINDINGS{suffix}.md")
+
+
+def open_findings_url(repo_url: str, branch: str, path: str) -> str:
+    """Web URL of the page. It names a branch, so it always shows the latest."""
+    return f"{repo_url}/blob/{quote(branch)}/{quote(path)}"
+
+
 def run(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="dependency-monitor-identity")
     parser.add_argument("--manifest", required=True)
@@ -147,6 +176,14 @@ def run(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--baseline-branch", default=AUTO,
                         help=f"'{AUTO}' derives the branch from the id; empty "
                              "keeps the baseline on the scanned branch")
+    parser.add_argument("--baseline-path", default=DEFAULT_BASELINE_PATH,
+                        help="Repo path of the baseline; the open-findings "
+                             "page is placed beside it")
+    parser.add_argument("--repo-url", default="",
+                        help="Web URL of the repo, to link the page")
+    parser.add_argument("--scanned-branch", default="",
+                        help="Branch the page is on when --baseline-branch "
+                             "is empty")
     args = parser.parse_args(argv)
 
     try:
@@ -155,11 +192,18 @@ def run(argv: Optional[List[str]] = None) -> int:
         print(f"::error::{exc}", file=sys.stderr)
         return 1
 
+    branch = resolve_baseline_branch(args.baseline_branch, identity)
+    page = open_findings_path(args.baseline_path)
+    page_branch = branch or args.scanned_branch
+    page_url = (open_findings_url(args.repo_url, page_branch, page)
+                if args.repo_url and page_branch else "")
     lines = [
         f"id={identity}",
-        f"baseline-branch={resolve_baseline_branch(args.baseline_branch, identity)}",
+        f"baseline-branch={branch}",
         f"marker-standard={MARKER_STANDARD_PREFIX}/{identity}",
         f"marker-critical={MARKER_CRITICAL_PREFIX}/{identity}",
+        f"open-findings-path={page}",
+        f"open-findings-url={page_url}",
     ]
     out = os.environ.get("GITHUB_OUTPUT")
     if out:

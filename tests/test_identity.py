@@ -145,6 +145,25 @@ class TestBaselineBranch:
         assert git_accepts_branch(branch), branch
 
 
+class TestOpenFindingsPage:
+    @pytest.mark.parametrize("baseline,expected", [
+        (".rl-protect/baseline.json", ".rl-protect/OPEN_FINDINGS.md"),
+        ("./.rl-protect/baseline.json", ".rl-protect/OPEN_FINDINGS.md"),
+        ("baseline.json", "OPEN_FINDINGS.md"),
+        (".rl-protect/web.json", ".rl-protect/OPEN_FINDINGS-web.md"),
+        (".rl-protect/web", ".rl-protect/OPEN_FINDINGS-web.md"),
+        ("state/web.v2.json", "state/OPEN_FINDINGS-web.v2.md"),
+    ])
+    def test_the_page_sits_beside_its_baseline(self, baseline, expected):
+        assert identity.open_findings_path(baseline) == expected
+
+    def test_the_url_survives_markdown_and_url_metacharacters(self):
+        url = identity.open_findings_url("https://github.com/o/r", "a#b",
+                                         "my dir/OPEN_FINDINGS-(x).md")
+        assert url == ("https://github.com/o/r/blob/a%23b/"
+                       "my%20dir/OPEN_FINDINGS-%28x%29.md")
+
+
 class TestCli:
     def test_every_output_is_written(self, tmp_path, monkeypatch, capsys):
         out = tmp_path / "gh-output"
@@ -158,7 +177,28 @@ class TestCli:
             "baseline-branch": "dependency-baseline/web-package-lock.json",
             "marker-standard": "dependency-monitor/web-package-lock.json",
             "marker-critical": "dependency-malware/web-package-lock.json",
+            "open-findings-path": ".rl-protect/OPEN_FINDINGS.md",
+            "open-findings-url": "",
         }
+
+    @pytest.mark.parametrize("baseline_branch,expected", [
+        ("auto", "dependency-baseline/package-lock.json"),
+        ("my-branch", "my-branch"),
+        ("", "main"),
+    ])
+    def test_the_page_url_names_the_branch_the_baseline_is_on(
+            self, baseline_branch, expected, tmp_path, monkeypatch):
+        out = tmp_path / "gh-output"
+        monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+        identity.run(["--manifest", "package-lock.json",
+                      "--baseline-branch", baseline_branch,
+                      "--repo-url", "https://github.com/o/r",
+                      "--scanned-branch", "main"])
+        written = dict(line.split("=", 1)
+                       for line in out.read_text().splitlines())
+        assert written["open-findings-url"] == (
+            f"https://github.com/o/r/blob/{expected}"
+            "/.rl-protect/OPEN_FINDINGS.md")
 
     def test_the_two_markers_are_never_equal(self, tmp_path, monkeypatch):
         """The issue lookup relies on this: disjoint markers are what replaced

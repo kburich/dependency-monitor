@@ -68,6 +68,16 @@ Each rolling issue is an append-only log: its body is the delta that opened
 it, and every later delta is a comment. Nothing is edited, so the thread is
 the complete history, newest at the bottom.
 
+**Open findings.** To see everything that is open right now, including what
+the first run found, follow the "open findings" link in any alert or job
+summary. It leads to `OPEN_FINDINGS.md`, a page that lists every open finding
+and every affected package, malware and tampering first. Packages the scan
+could not check are listed at the top. The action commits the page
+next to the baseline, by default on the `dependency-baseline/<monitor-id>`
+branch, and updates it whenever the findings change. A baseline with another
+name gets its own page: `web.json` goes with `OPEN_FINDINGS-web.md`. With
+`commit-baseline: false` the page is not pushed, and the link is left out.
+
 **Email.** An issue comment is an email to everyone subscribed to the issue.
 Use the `assignees` input to subscribe people automatically when an issue is
 opened; without it, only those watching the repository are notified.
@@ -91,7 +101,7 @@ and leaves the outputs and `delta-artifact` to drive your channel.
 | `baseline-path` | `.rl-protect/baseline.json` | Path the baseline is stored at, within whichever branch holds it |
 | `monitor-id` | `auto` | Names this monitor's baseline branch and rolling issues; derived from the manifest so two monitors in one repo stay apart. Set it to separate two monitors on the same manifest |
 | `baseline-branch` | `auto` | `auto` → `dependency-baseline/<monitor-id>`, an orphan branch your default branch's protection doesn't cover. A name uses that branch; empty commits the baseline to the default branch, where it shows up in PR diffs but needs direct pushes to be allowed |
-| `commit-baseline` | `true` | Commit + push the updated baseline. If `false`, persist the rewritten baseline yourself — against a stale baseline every run repeats the same alerts |
+| `commit-baseline` | `true` | Commit + push the updated baseline and `OPEN_FINDINGS.md`. If `false`, persist the rewritten baseline yourself — against a stale baseline every run repeats the same alerts |
 | `notify` | `issue` | `issue` / `none` (job summary is always written) |
 | `issue-label` | `dependency-monitor` | Extra label on both rolling issues, for filtering. It doesn't identify them — the per-monitor marker label does |
 | `assignees` | — | Comma-separated usernames assigned when a rolling issue is opened, which subscribes them. Without it, only repo watchers are notified |
