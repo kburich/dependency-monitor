@@ -8,7 +8,13 @@ Consumers pin the floating major tag (`@v4`), which always points at the
 newest release in the `4.x` line. Pin an exact tag (`@v4.0.0`) if you need
 behaviour to stay frozen.
 
-## [Unreleased]
+## [4.2.0] - 2026-12-27
+
+A page that lists everything open right now, linked from every alert. No new
+inputs or outputs and no baseline migration; workflows pinned to `@v4` pick
+it up on their next run. One setup that used to pass now fails: a baseline
+kept on the default branch but excluded by `.gitignore`, which was never
+saved.
 
 ### Added
 
@@ -31,8 +37,8 @@ behaviour to stay frozen.
 
 - A baseline kept on the default branch (`baseline-branch: ""`) but excluded
   by `.gitignore` now fails the run before scanning, with an error that says
-  so. It was never committed, so every run counted as a first run and nothing
-  ever alerted, while the job stayed green.
+  so. It was never committed, so every run counted as a first run and, by
+  default, nothing ever alerted, while the job stayed green.
 
 ## [4.1.0] - 2026-12-25
 
@@ -523,6 +529,7 @@ Initial release.
 - `alert-on-first-run` for repositories that want the initial backlog
   reported rather than absorbed into the baseline.
 
+[4.2.0]: https://github.com/kburich/dependency-monitor/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/kburich/dependency-monitor/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/kburich/dependency-monitor/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/kburich/dependency-monitor/compare/v3.0.0...v4.0.0
